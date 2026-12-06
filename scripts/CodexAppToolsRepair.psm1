@@ -41,7 +41,7 @@ function Assert-OrdinaryDirectory {
 }
 
 function Test-ParentChain {
-    param([string] $Path, [switch] $Create)
+    param([string] $Path)
 
     $root = [IO.Path]::GetPathRoot($Path)
     $drive = [IO.DriveInfo]::new($root)
@@ -54,11 +54,7 @@ function Test-ParentChain {
     foreach ($part in ($parent.Substring($root.Length) -split '\\' | Where-Object { $_ })) {
         $cursor = Join-Path $cursor $part
         $entry = Get-Entry $cursor
-        if (!$entry) {
-            if (!$Create) { return $false }
-            [void] [IO.Directory]::CreateDirectory($cursor)
-            $entry = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop
-        }
+        if (!$entry) { return $false }
         Assert-OrdinaryDirectory $entry
     }
     return $true
@@ -148,7 +144,7 @@ function New-Result {
 }
 
 function Invoke-JunctionRepair {
-    param([string] $Mode, [string] $LocalAppData, [string] $RoamingAppData)
+    param([ValidateSet('Check', 'Undo')] [string] $Mode, [string] $LocalAppData, [string] $RoamingAppData)
 
     $plugin = 'Codex\web\Codex\executor-plugins\codex-app-tools'
     $package = 'Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming'
@@ -208,48 +204,16 @@ function Invoke-JunctionRepair {
         throw 'The nominal plugin path already contains an entry.'
     }
     if ($receipt) { throw 'An ownership receipt exists without a matching junction.' }
-    if ($Mode -eq 'Check') {
-        return New-Result 'Ready' 'The generated absolute cwd is missing and the packaged plugin and launcher are present.' $nominal $physical
-    }
-
-    [void] (Test-ParentChain $nominal -Create)
-    if (Get-Entry $nominal) { throw 'An entry appeared at the nominal plugin path.' }
-    $receiptStream = [IO.File]::Open($receiptPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    $identity = $null
-    $created = $false
-    try {
-        # Resolve Add-Type before mutation so compiler failures cannot leave an unowned junction.
-        [void] (Get-JunctionIdentity $physical)
-        New-Item -ItemType Junction -Path $nominal -Target $physical -ErrorAction Stop | Out-Null
-        $created = $true
-        if (!(Test-MatchingJunction (Get-Entry $nominal) $physical)) {
-            throw 'The created junction could not be verified.'
-        }
-        $identity = Get-JunctionIdentity $nominal
-        $record = @{ version = 1; path = $nominal; target = $physical; identity = $identity }
-        $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
-        $receiptStream.Write($bytes, 0, $bytes.Length)
-        $receiptStream.Flush($true)
-    } catch {
-        $receiptStream.Dispose()
-        if (!$created) {
-            [IO.File]::Delete($receiptPath)
-        } elseif ($identity -and (Test-ParentChain $nominal) -and
-            (Test-MatchingJunction (Get-Entry $nominal) $physical) -and
-            (Get-JunctionIdentity $nominal) -eq $identity) {
-            [IO.Directory]::Delete($nominal, $false)
-            [IO.File]::Delete($receiptPath)
-        }
-        throw
-    } finally {
-        $receiptStream.Dispose()
-    }
-    return New-Result 'Repaired' 'Created and verified a junction at the nominal plugin path.' $nominal $physical
+    return New-Result 'Ready' 'The generated absolute cwd is missing and the packaged plugin and launcher are present.' $nominal $physical
 }
 
 function Invoke-CodexAppToolsRepair {
     [CmdletBinding()]
     param([ValidateSet('Check', 'Apply', 'Undo')] [string] $Mode = 'Check')
+
+    if ($Mode -eq 'Apply') {
+        return New-Result 'Blocked' 'Apply is disabled. Use Check for read-only diagnosis.'
+    }
 
     if ($env:OS -ne 'Windows_NT') { throw 'This repair is for Windows.' }
     # Resolve the real user shell folders even when launched from an app container.

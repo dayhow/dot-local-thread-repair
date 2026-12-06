@@ -1,18 +1,21 @@
 ---
 name: dot-local-thread-repair
-description: Diagnose missing existing local Codex chats or tools in Dot on Windows when the Dot plugin's generated MCP working directory may be missing. Repair a confirmed path mismatch with a scoped junction, verify the original chat from Dot, or safely undo the repair.
+description: Diagnose missing existing local Codex chats or tools in Dot on Windows when the Dot plugin's generated MCP working directory may be missing. Run a read-only path check, verify the original chat from Dot when available, or undo a junction recorded by an earlier version.
 license: MIT
 ---
 
-# Repair local Codex chat access from Dot
+# Diagnose local Codex chat access from Dot
 
 Run this workflow from a working local Codex chat on the Windows PC that owns the existing chat. If Dot is connected to a different PC, first establish which PC owns the chat. If the chat lives in Codex Cloud, investigate the cloud connection instead.
 
-## Diagnose and repair
+## Diagnose
 
-1. From this skill's directory, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Check`. `Check` is the default and is read-only. The generated MCP config can refer to an absolute nominal plugin path while the matching physical plugin is under the current Codex MSIX package's per-user redirection directory. Read the JSON `Status` and any diagnostic details. `Ready` identifies a repair candidate. For `Aligned`, `ExistingJunction`, `RelativeConfig` (for example, `cwd` is `.`), or `Blocked` (for example, conflicting paths or ambiguous discovery), skip filesystem repair and continue with any available Dot verification.
-2. For `Ready`, explain the proposed junction source and target, then obtain explicit authorization unless the user has already authorized that exact repair. Run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Apply` and use the managed approval mechanism if the junction is outside the writable workspace. Keep existing directories and links intact. Leave `.mcp.json`, the package, and all chat data untouched.
-3. Run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Check` after repair. A resolved directory establishes the filesystem result. Continue through Dot to establish whether it restored the requested chat and tools. Run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Undo` for an authorized rollback of the recorded junction. The helper confirms that the junction still matches that record and preserves its target and contents.
+1. From this skill's directory, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Check`. `Check` is the default and is read-only.
+2. Report the JSON `Status` and relevant detail. `Ready` means the absolute path in the generated MCP configuration is missing and the matching plugin was found in the Codex MSIX package's per-user redirection directory. `Aligned` and `ExistingJunction` indicate a resolved path. `RelativeConfig` indicates that the configuration uses a relative path. For `Blocked`, report the reason in `Detail`. Continue with any available Dot verification.
+
+## Undo a previously recorded junction
+
+For an authorized rollback of a junction created by an earlier version, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Undo`. The helper confirms the junction still matches its ownership receipt before removing it and preserves the target and its contents.
 
 ## Verify from Dot
 

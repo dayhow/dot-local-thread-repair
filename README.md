@@ -1,6 +1,6 @@
 # Dot Local Thread Repair
 
-A Windows Codex skill for an existing local chat that Dot cannot find, or whose tools disappear, when the generated MCP working directory points to a missing plugin path. A Codex MSIX installation can place the actual plugin in a per-user redirected directory. The skill starts with a read-only diagnosis and can create a junction when the helper confirms the mismatch and you authorize the repair.
+A Windows Codex skill for an existing local chat that Dot cannot find, or whose tools disappear, when the generated MCP working directory points to a missing plugin path. A Codex MSIX installation can place the actual plugin in a per-user redirected directory. The skill runs a read-only check for this path mismatch. Undo remains available for junctions recorded by earlier versions.
 
 ## 빠른 시작
 
@@ -12,7 +12,7 @@ A Windows Codex skill for an existing local chat that Dot cannot find, or whose 
 
 1. 이 `dot-local-thread-repair` 폴더 전체를 `~/.codex/skills/dot-local-thread-repair`에 복사하세요. `CODEX_HOME`을 별도로 설정했다면 그 아래 `skills` 폴더에 복사하세요.
 2. 원래 채팅이 있는 Windows PC에서 **로컬 Codex**를 열고 새 채팅을 시작하세요. 예를 들어 `$dot-local-thread-repair Dot에서 기존 로컬 채팅 “채팅 제목”이 검색되지 않습니다. 먼저 진단해 주세요.`라고 요청하세요.
-3. 경로 불일치가 확인되면 Codex가 제시한 연결 경로와 대상을 확인한 뒤 복구를 승인하세요. 복구 후에는 Dot에서 정확한 제목으로 원래 채팅을 찾고, 테스트 문구와 답변이 로컬 Codex의 같은 채팅에도 나타나는지 확인하세요.
+3. 진단 결과의 `Status`를 확인하세요. `Ready`는 경로 불일치가 확인됐다는 뜻입니다. Dot이 PC에 연결되어 있다면 아래 예시대로 원래 채팅을 확인하세요.
 
 GitHub ZIP을 받았다면 압축을 풀고 설치하세요. 설치 후 `dot-local-thread-repair/SKILL.md`와 `dot-local-thread-repair/scripts/`가 바로 보여야 합니다. 평소에는 방마다 스킬을 실행할 필요가 없습니다.
 
@@ -30,13 +30,13 @@ This skill applies only to local Codex chats on Windows. Skip it for a Codex Clo
 
 1. Copy the entire `dot-local-thread-repair` folder into `~/.codex/skills/`. If you set `CODEX_HOME`, use its `skills` directory instead.
 2. Start a new local Codex chat on the Windows PC that owns the existing chat. Ask `$dot-local-thread-repair Diagnose why Dot cannot find my existing local chat “chat title”.`
-3. If diagnosis confirms the mismatch, review the proposed junction and authorize the repair. Verify from Dot using the exact chat title and correlate a test token and reply with the original chat in the local Codex app. Ask the skill to roll back the recorded junction if needed.
+3. Review the diagnostic `Status`. `Ready` means the check confirmed the path mismatch. If Dot can access the PC, verify the chat using its exact title and correlate a test token and reply with the original chat in the local Codex app.
 
-A relative working directory such as `.`, conflicting paths, or ambiguous plugin discovery stops this workaround. Dot access also depends on the intended PC being online, connected, and accessible. Cloud chats use a separate connection. Behavior across multiple PCs has yet to be verified.
+A relative working directory such as `.` does not confirm this path mismatch. Conflicting paths or ambiguous plugin discovery can block the check. Dot access also depends on the intended PC being online, connected, and accessible. Cloud chats use a separate connection. Behavior across multiple PCs has yet to be verified.
 
 ## 직접 실행 및 결과 해석 · PowerShell reference
 
-대부분은 위의 자연어 요청으로 충분합니다. 직접 진단하려면 **설치한 스킬 폴더에서** PowerShell을 열고 아래 한 줄을 실행하세요. From the installed skill directory, run the read-only check first.
+대부분은 위의 자연어 요청으로 충분합니다. 직접 진단하려면 **설치한 스킬 폴더에서** PowerShell을 열고 아래 한 줄을 실행하세요. From the installed skill directory, run the read-only check.
 
 ```powershell
 & .\scripts\Repair-CodexAppTools.ps1 -Mode Check
@@ -44,25 +44,20 @@ A relative working directory such as `.`, conflicting paths, or ambiguous plugin
 
 | 결과 / Status | 다음 행동 / Next action |
 |---|---|
-| `Ready` | `LinkPath`는 새로 만들 연결 위치, `TargetPath`는 실제 플러그인 폴더입니다. 두 경로를 확인하고 이 변경을 원할 때만 `Apply`를 실행하세요. Review both paths before applying. |
+| `Ready` | `LinkPath`는 현재 누락된 설정 경로이고 `TargetPath`는 실제 플러그인 폴더입니다. The configured path is missing and the packaged plugin was found. |
 | `Aligned`, `ExistingJunction` | 설정이 실제 폴더를 가리키거나 올바른 연결이 이미 있습니다. Dot에서 방 조회와 왕복을 확인하세요. Proceed to the Dot test. |
-| `RelativeConfig` | 설정이 상대 경로(`.`)를 씁니다. 이 결과만으로 고장이 확인되지는 않습니다. 복구를 건너뛰고 Dot에서 확인하세요. Skip this fix and test from Dot. |
+| `RelativeConfig` | 설정이 상대 경로(`.`)를 씁니다. 이 결과만으로 고장이 확인되지는 않습니다. Dot에서 방 조회를 확인하세요. Test chat lookup from Dot. |
 | `Blocked` | JSON의 `Detail`에서 원인을 확인하세요. 기존 폴더나 연결을 지워서 강제로 진행하지 마세요. Read the detail and preserve conflicting entries. |
-| `Repaired` | 폴더 연결이 생성됐습니다. `Check`로 다시 확인하고 Dot에서 왕복을 시험하세요. Verify the actual chat reply separately. |
 | `Undone`, `NothingToUndo` | 이 스킬이 만든 연결을 제거했거나, 제거할 소유 기록이 없습니다. Rollback finished or no recorded repair was found. |
 
-**복구 / Apply.** `Check`에서 `Ready`를 확인하고 변경을 승인한 경우에만 실행하세요. Run after reviewing the proposed change.
+`Apply`는 비활성화되어 있습니다. `Apply` is disabled.
 
-```powershell
-& .\scripts\Repair-CodexAppTools.ps1 -Mode Apply
-```
-
-**되돌리기 / Undo.** 복구를 취소하려면 스킬 폴더를 지우기 전에 아래 명령을 실행하세요. 연결 옆의 `codex-app-tools.dot-local-thread-repair.json`은 스킬이 만든 연결인지 확인하는 기록이므로 보관하세요. 되돌리기는 기록과 일치하는 연결과 기록 파일만 제거합니다. 실제 플러그인 파일과 채팅은 유지되며, 복구 중 생성된 상위 폴더는 남을 수 있습니다. Keep the receipt. Undo before uninstalling the skill if you want to remove its junction.
+**되돌리기 / Undo.** 이전 버전에서 만든 연결을 되돌리려면 스킬 폴더를 지우기 전에 아래 명령을 실행하세요. 연결 옆의 `codex-app-tools.dot-local-thread-repair.json`은 스킬이 만든 연결인지 확인하는 기록이므로 보관하세요. 되돌리기는 기록과 일치하는 연결과 기록 파일만 제거합니다. 실제 플러그인 파일과 채팅은 유지되며, 복구 중 생성된 상위 폴더는 남을 수 있습니다. Keep the receipt. Undo before uninstalling the skill if you want to remove its junction.
 
 ```powershell
 & .\scripts\Repair-CodexAppTools.ps1 -Mode Undo
 ```
 
-Codex 업데이트 후 같은 증상이 생기면 `Check`부터 다시 실행하세요. 새 버전은 다른 경로를 사용할 수 있습니다. 문제를 공개 이슈에 올릴 때는 `Status`와 개인정보를 가린 `Detail`이면 시작하기 충분합니다. 출력에 포함된 Windows 사용자 이름이나 개인 폴더 경로는 가려주세요. After updates, check again before applying. Redact personal paths in public reports.
+Codex 업데이트 후 같은 증상이 생기면 `Check`부터 다시 실행하세요. 새 버전은 다른 경로를 사용할 수 있습니다. 문제를 공개 이슈에 올릴 때는 `Status`와 개인정보를 가린 `Detail`이면 시작하기 충분합니다. 출력에 포함된 Windows 사용자 이름이나 개인 폴더 경로는 가려주세요. After an update, run the check again. Redact personal paths in public reports.
 
 Inspired by [OpenAI Codex issue #61670](https://github.com/openai/codex/issues/61670). Released under the [MIT License](LICENSE).

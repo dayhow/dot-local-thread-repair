@@ -23,6 +23,14 @@ function Assert-Status {
     }
 }
 
+function New-OwnedJunction {
+    [void] [IO.Directory]::CreateDirectory($aliasParent)
+    New-Item -ItemType Junction -Path $nominal -Target $physical | Out-Null
+    $identity = & $module { Get-JunctionIdentity $args[0] } $nominal
+    @{ version = 1; path = $nominal; target = $physical; identity = $identity } |
+        ConvertTo-Json -Compress | Set-Content -LiteralPath $receipt -Encoding UTF8
+}
+
 function Write-Config {
     param([string] $Cwd, [string] $Command = 'cmd.exe')
 
@@ -57,42 +65,62 @@ try {
     Assert-Status Undo NothingToUndo
     Assert-Status Check Ready
     if (Test-Path -LiteralPath $roaming) { throw 'Check created the roaming directory.' }
-    Assert-Status Apply Repaired
+    $entryPoint = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\Repair-CodexAppTools.ps1'
+    $shell = (Get-Process -Id $PID).Path
+    $applyFixture = Join-Path $base 'Test-Apply.ps1'
+    @"
+param([string] `$EntryPoint, [string] `$LocalPath, [string] `$RoamingPath)
+function global:Get-ItemProperty {
+    [CmdletBinding()]
+    param([string] `$LiteralPath)
+
+    @{ 'Local AppData' = `$LocalPath; AppData = `$RoamingPath }
+}
+& `$EntryPoint -Mode Apply
+exit `$LASTEXITCODE
+"@ | Set-Content -LiteralPath $applyFixture -Encoding UTF8
+    $output = & $shell -NoProfile -File $applyFixture -EntryPoint $entryPoint -LocalPath $local -RoamingPath $roaming
+    $applyResult = $output | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $applyResult.Status -ne 'Blocked' -or $applyResult.Detail -notlike 'Apply is disabled*') {
+        throw 'The public script did not reject Apply with a blocked result and nonzero exit code.'
+    }
+    if (Test-Path -LiteralPath $roaming) { throw 'Apply created the roaming directory.' }
+    New-OwnedJunction
     Assert-Status Check ExistingJunction
-    Assert-Status Apply ExistingJunction
     if (!(Test-Path -LiteralPath (Join-Path $nominal 'server.mjs'))) { throw 'The junction does not expose the server.' }
     Write-Config '.'
     Assert-Status Check RelativeConfig
     Assert-Status Undo Undone
     Assert-Status Undo NothingToUndo
-    Assert-Status Apply RelativeConfig
-    if (Test-Path -LiteralPath $nominal) { throw 'Relative config created a junction.' }
+    if ((Test-Path -LiteralPath $nominal) -or (Test-Path -LiteralPath $receipt)) {
+        throw 'Undo left a junction or receipt behind.'
+    }
 
     Write-Config $physical
     Assert-Status Check Aligned
     Write-Config $other
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     Write-Config $nominal 'unexpected.exe'
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     Write-Config $nominal
     [IO.File]::Delete($launcher)
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     Set-Content -LiteralPath $launcher -Value '@exit /b 0'
 
     [void] [IO.Directory]::CreateDirectory($nominal)
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     [IO.Directory]::Delete($nominal)
     New-Item -ItemType Junction -Path $nominal -Target $other | Out-Null
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     [IO.Directory]::Delete($other)
-    Assert-Status Apply Blocked
+    Assert-Status Check Blocked
     [IO.Directory]::Delete($nominal)
     New-Item -ItemType Junction -Path $nominal -Target $physical | Out-Null
-    Assert-Status Apply ExistingJunction
+    Assert-Status Check ExistingJunction
     Assert-Status Undo NothingToUndo
     [IO.Directory]::Delete($nominal)
 
-    Assert-Status Apply Repaired
+    New-OwnedJunction
     [IO.Directory]::Delete($nominal)
     New-Item -ItemType Junction -Path $nominal -Target $physical | Out-Null
     Assert-Status Undo Blocked
@@ -108,7 +136,6 @@ try {
     [IO.Directory]::Delete($redirectedParent)
     New-Item -ItemType Junction -Path $redirectedParent -Target $physical | Out-Null
     Assert-Status Check Blocked
-    Assert-Status Apply Blocked
     Assert-Status Undo Blocked
     [IO.Directory]::Delete($redirectedParent)
 
@@ -117,13 +144,13 @@ try {
     [IO.Directory]::Move($physicalParent, $savedPhysicalParent)
     New-Item -ItemType Junction -Path $physicalParent -Target $savedPhysicalParent | Out-Null
     try {
-        Assert-Status Apply Blocked
+        Assert-Status Check Blocked
     } finally {
         [IO.Directory]::Delete($physicalParent)
         [IO.Directory]::Move($savedPhysicalParent, $physicalParent)
     }
     if (!(Test-Path -LiteralPath $serverPath)) { throw 'A test modified the packaged server.' }
-    'All Windows junction repair tests passed.'
+    'All Windows diagnosis and rollback tests passed.'
 } finally {
     # Remove links non-recursively before removing the generated fixture tree.
     if ((Get-Item -LiteralPath $redirectedParent -Force -ErrorAction SilentlyContinue).LinkType -eq 'Junction') {

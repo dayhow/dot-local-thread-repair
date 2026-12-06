@@ -1,24 +1,31 @@
 ---
 name: dot-local-thread-repair
-description: Diagnose missing existing local Codex chats or tools in Dot on Windows when the Dot plugin's generated MCP working directory may be missing. Run a read-only path check, verify the original chat from Dot when available, or undo a junction recorded by an earlier version.
+description: Diagnose and repair missing local Codex chats or tools in Dot on Windows when executor startup fails with EEXIST while creating codex-app-tools/skills through a junction to the packaged plugin. Verify local recovery and check chat discovery from Dot.
 license: MIT
 ---
 
-# Diagnose local Codex chat access from Dot
+# Repair local Codex chat access from Dot
 
-Run this workflow from a working local Codex chat on the Windows PC that owns the existing chat. If Dot is connected to a different PC, first establish which PC owns the chat. If the chat lives in Codex Cloud, investigate the cloud connection instead.
+대상 채팅이 있는 Windows PC에서 진단하세요. 복구 후에는 로컬 executor 시작과 Dot의 읽기 전용 채팅 조회를 각각 확인하세요.
 
-## Diagnose
+Run from a working local Codex chat on the Windows PC that owns the affected chat, under the same Windows user account. Establish the intended host before diagnosing. For a Codex Cloud chat, investigate the cloud connection. For an offline or different Windows PC, report which host is needed.
 
-1. From this skill's directory, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Check`. `Check` is the default and is read-only.
-2. Report the JSON `Status` and relevant detail. `Ready` means the absolute path in the generated MCP configuration is missing and the matching plugin was found in the Codex MSIX package's per-user redirection directory. `Aligned` and `ExistingJunction` indicate a resolved path. `RelativeConfig` indicates that the configuration uses a relative path. For `Blocked`, report the reason in `Detail`. Continue with any available Dot verification.
+## Check and apply
 
-## Undo a previously recorded junction
+1. From the skill directory, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Check`. Check is read-only. `Repairable` requires a startup error showing `EEXIST` for `mkdir … codex-app-tools/skills` within the last 10 minutes and a matching junction to the current user's Codex MSIX plugin. A newer recognized executor or launch event supersedes the collision. Path-only results such as `Ready`, `Aligned`, `ExistingJunction`, and `RelativeConfig` are diagnostic. If `Blocked`, read its `Detail` and preserve the existing entries.
+2. For an authorized repair, run the helper with `-Mode Apply`. It rechecks the evidence and renames the matching junction to a uniquely named backup alongside the original. Preserve the reported `BackupPath` and its name for manual rollback. Preserve earlier versions' `codex-app-tools.dot-local-thread-repair.json` ownership receipts.
+3. After the executor has had time to restart, run the read-only `-Mode Verify`. `ExecutorRecovered` confirms a Local Work executor rendezvous connection logged after the rename. If `PendingVerification`, let Codex retry or restart Codex and recheck. Report local recovery separately from the Dot result below.
 
-For an authorized rollback of a junction created by an earlier version, run `& .\scripts\Repair-CodexAppTools.ps1 -Mode Undo`. The helper confirms the junction still matches its ownership receipt before removing it and preserves the target and its contents.
+## Verify discovery from Dot
 
-## Verify from Dot
+1. Obtain the exact title and ID of the original chat independently from local Codex metadata, for example through the native chat listing on the originating PC. Connect Dot to that PC and discover its native `codex_app` tools.
+2. From Dot, call `list_threads` with `mode: "history"`, `source: "codex"`, and the intended PC's `hostId`. Follow `nextCursor` as needed and use a separate `archived: true` query if relevant. Compare both title and ID with the independently obtained local metadata. Use the ID to distinguish duplicate titles. Keep this verification to listing metadata. Do not open or read chat contents, send test messages, or run work in the target chat.
+3. Report Dot discovery as verified only after an exact host, title, and ID match. If the intended host is unavailable, lookup is ambiguous, or the native listing is inaccessible, report the limitation and any confirmed local result.
 
-1. Connect Dot to the intended PC and discover its native `codex_app` tools. Use `list_threads` with `mode: "history"`, `source: "codex"`, and the connected PC's `hostId`. Follow the history cursor as needed and check archived history separately if relevant. Match the exact title of an existing local chat using this native history. If multiple local chats share the title, resolve the match with the user before sending anything. Use `read_thread` with the selected `threadId` and `hostId` to confirm the target and capture its latest turn.
-2. With explicit user authorization to message that chat, use `send_message_to_thread` for the same `threadId` and `hostId`. Include a unique harmless test token and ask the target chat to choose an arbitrary short reply independently. Use `read_thread` or `wait_threads` to retrieve that new reply through Dot. Independently inspect the original chat in the local Codex app for the token and compare its actual reply with the reply Dot returns. If testing a particular tool, check that it appears or perform an authorized read-only operation in the same local chat.
-3. Report the verified outcome and stop if Dot is offline, connected to another PC, lacks access, gives an ambiguous match, or cannot return a correlated reply. Describe whichever condition the evidence supports. If you can verify only the filesystem, say so and identify the missing Dot-side check.
+## Undo
+
+For an authorized removal of a junction created by an earlier version, run the helper with `-Mode Undo`. The junction must match its ownership receipt.
+
+For an authorized rollback of a current `Apply`, use the reported backup in accordance with [the rollback instructions](README.md#되돌리기--rollback). Restore the sibling junction in place only with Codex fully quit, the executor stopped, the junction's target confirmed, and the original name vacant. Preserve both entries if anything now occupies the original name.
+
+Keep backup paths locally and redact user names and personal paths when sharing results.

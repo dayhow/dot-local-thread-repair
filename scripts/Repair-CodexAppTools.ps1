@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Check', 'Apply', 'Undo')]
+    [ValidateSet('Check', 'Apply', 'Verify', 'Undo')]
     [string] $Mode = 'Check'
 )
 
